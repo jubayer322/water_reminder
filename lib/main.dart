@@ -1,8 +1,46 @@
-import 'dart:async';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-void main() => runApp(const MyApp());
+final notifications = FlutterLocalNotificationsPlugin();
+const details = NotificationDetails(
+  android: AndroidNotificationDetails(
+    'water',
+    'Water reminder',
+    importance: Importance.high,
+    priority: Priority.high,
+  ),
+);
+
+Future<void> scheduleHourly() async {
+  if (kIsWeb) return;
+  await notifications.periodicallyShow(
+    id: 0,
+    title: 'Water Reminder 💧',
+    body: 'Time to drink a glass of water',
+    repeatInterval: RepeatInterval.hourly,
+    notificationDetails: details,
+    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+  );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    await notifications.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+    );
+    await notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.requestNotificationsPermission();
+    await scheduleHourly();
+  }
+  runApp(const MyApp());
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -26,35 +64,12 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const goal = 8; // daily goal in glasses
-  static const gap = Duration(hours: 1); // reminder interval
+  static const goal = 8;
   int glasses = 0;
-  Timer? timer;
-
-  @override
-  void initState() {
-    super.initState();
-    startTimer();
-  }
-
-  void startTimer() {
-    timer?.cancel();
-    timer = Timer.periodic(gap, (_) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Time to drink water 💧')));
-    });
-  }
 
   void addGlass() {
     setState(() => glasses++);
-    startTimer(); // count one hour again from now
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
+    scheduleHourly(); // count one hour again from now
   }
 
   @override
@@ -65,6 +80,19 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('Water Reminder'),
         actions: [
+          IconButton(
+            tooltip: 'Test notification',
+            icon: const Icon(Icons.notifications),
+            onPressed: () {
+              if (kIsWeb) return;
+              notifications.show(
+                id: 1,
+                title: 'Test',
+                body: 'Notifications are working',
+                notificationDetails: details,
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Reset',
             icon: const Icon(Icons.refresh),
