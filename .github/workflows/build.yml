@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+
+      - run: flutter pub add flutter_local_notifications:23.2.0
+
+      - name: Android setup for notifications
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          m = Path('android/app/src/main/AndroidManifest.xml')
+          s = m.read_text()
+          perms = ''.join(
+              f'<uses-permission android:name="android.permission.{p}"/>\n    '
+              for p in ['POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED'])
+          pkg = 'com.dexterous.flutterlocalnotifications'
+          receivers = f'''    <receiver android:exported="false" android:name="{pkg}.ScheduledNotificationReceiver"/>
+                  <receiver android:exported="false" android:name="{pkg}.ScheduledNotificationBootReceiver">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                      </intent-filter>
+                  </receiver>
+              '''
+          s = s.replace('<application', perms + '<application', 1)
+          s = s.replace('</application>', receivers + '</application>', 1)
+          m.write_text(s)
+
+          g = Path('android/app/build.gradle.kts')
+          g.write_text(g.read_text() + '''
+          android {
+              compileSdk = 37
+              compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+          }
+          ''')
+
+          raw = Path('android/app/src/main/res/raw')
+          raw.mkdir(parents=True, exist_ok=True)
+          (raw / 'keep.xml').write_text(
+              '<resources xmlns:tools="http://schemas.android.com/tools" '
+              'tools:keep="@mipmap/ic_launcher"/>\n')
+          PY
+
+      - run: flutter build apk --release --target-platform android-arm64
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: water-reminder-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
